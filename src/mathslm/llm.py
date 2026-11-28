@@ -1,7 +1,6 @@
-import os
-
 import torch
-from vllm import LLM, SamplingParams
+from tqdm import tqdm
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 MODELS = {
     "gemma": "google/gemma-3-4b-it",
@@ -9,26 +8,31 @@ MODELS = {
     "qwen3": "Qwen/Qwen3-4B",
 }
 
-os.environ.setdefault("VLLM_USE_V1", "0")
-
 
 class ChatLLM:
     def __init__(self, model):
         self.name = MODELS.get(model, model)
         self.qwen = "qwen" in self.name.lower()
-        self.llm = LLM(
-            self.name,
-            dtype="float16" if self.qwen else "float32",
-            tensor_parallel_size=torch.cuda.device_count(),
-            max_model_len=4096,
-            gpu_memory_utilization=0.9,
-            seed=0,
-            **({} if self.qwen else {"limit_mm_per_prompt": {"image": 0}}),
-        )
-        self.tok = self.llm.get_tokenizer()
+        self.batch_size = 64 if self.qwen else 32
+        self.tok = AutoTokenizer.from_pretrained(self.name, padding_side="left")
+        self.model = AutoModelForCausalLM.from_pretrained(
+            self.name, torch_dtype=torch.float16 if self.qwen else torch.float32, device_map="auto").eval()
 
+    @torch.inference_mode()
     def generate(self, convs, n=1, temperature=0.0, max_tokens=1024):
         extra = {"enable_thinking": False} if self.qwen else {}
         prompts = [self.tok.apply_chat_template(c, tokenize=False, add_generation_prompt=True, **extra) for c in convs]
-        params = SamplingParams(n=n, temperature=temperature, max_tokens=max_tokens, seed=0)
-        return [[o.text for o in out.outputs] for out in self.llm.generate(prompts, params)]
+        order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
+        out = [None] * len(prompts)
+        step = max(1, self.batch_size // n)
+        torch.manual_seed(0)
+        for b in tqdm(range(0, len(order), step)):
+            idx = order[b:b + step]
+            enc = self.tok([prompts[i] for i in idx], return_tensors="pt", padding=True, add_special_tokens=False).to(self.model.device)
+            gen = self.model.generate(**enc, max_new_tokens=max_tokens, do_sample=temperature > 0,
+                                      temperature=temperature or None, top_p=None, top_k=None,
+                                      num_return_sequences=n, pad_token_id=self.tok.pad_token_id)
+            texts = self.tok.batch_decode(gen[:, enc.input_ids.shape[1]:], skip_special_tokens=True)
+            for j, i in enumerate(idx):
+                out[i] = texts[j * n:(j + 1) * n]
+        return out

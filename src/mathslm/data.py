@@ -4,11 +4,16 @@ from pathlib import Path
 import pandas as pd
 from sklearn.model_selection import train_test_split
 
-DATA = Path(os.environ.get("MATHSLM_DATA", Path(__file__).resolve().parents[2] / "data"))
+
+def data_dir():
+    if "MATHSLM_DATA" in os.environ:
+        return Path(os.environ["MATHSLM_DATA"])
+    hits = list(Path("/kaggle/input").rglob("sample_submission.csv"))
+    return hits[0].parent if hits else Path(__file__).resolve().parents[2] / "data"
 
 
 def load(name):
-    return pd.read_csv(DATA / f"{name}.csv", dtype=str)
+    return pd.read_csv(data_dir() / f"{name}.csv", dtype=str)
 
 
 def split_train_val():
