@@ -1,0 +1,5 @@
+pandas
+scikit-learn
+matplotlib
+vllm==0.9.2
+unsloth
