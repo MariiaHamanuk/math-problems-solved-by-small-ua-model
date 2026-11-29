@@ -19,7 +19,6 @@ LoRA adapter for `INSAIT-Institute/MamayLM-Gemma-3-4B-IT-v1.0`. Given a grade-5 
 - **Train split of the competition data**: the 80% "fit" part of `train.csv` (stratified by skill, seed 42). The 20% validation part is never used for training.
 - **Teacher solutions**: `Qwen/Qwen3-4B` (no thinking, temperature 0.7, 4 samples per problem) wrote Python programs. We kept a program only if executing it gave exactly the reference answer, with at most 2 programs per problem.
 - **Synthetic problems**: <N> new problems from our own template generator covering 29 skills. The generator computes exact answers. Problems that match any validation or test statement are dropped. Teacher programs were verified against the generated answers in the same way.
-- **Self-distillation**: verified programs that MamayLM itself sampled (rejection sampling, 8 samples per problem).
 
 Total: <N> examples.
 

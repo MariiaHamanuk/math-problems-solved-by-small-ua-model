@@ -6,10 +6,10 @@ from .prompts import build_messages
 
 STRATEGIES = {
     "zs_direct": dict(prompt="direct", max_tokens=32),
-    "zs_cot": dict(prompt="cot"),
-    "zs_plan": dict(prompt="plan"),
+    "zs_cot": dict(prompt="cot", max_tokens=768),
+    "zs_plan": dict(prompt="plan", max_tokens=768),
     "zs_pot": dict(prompt="pot", max_tokens=512),
-    "fs_cot": dict(prompt="cot", k=3),
+    "fs_cot": dict(prompt="cot", k=3, max_tokens=768),
     "fs_pot": dict(prompt="pot", k=3, max_tokens=512),
     "sc_pot": dict(prompt="pot", k=3, n=8, temperature=0.7, max_tokens=512),
     "sc_pot0": dict(prompt="pot", n=8, temperature=0.7, max_tokens=512),
