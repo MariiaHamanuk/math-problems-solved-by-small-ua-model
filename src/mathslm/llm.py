@@ -19,17 +19,18 @@ class ChatLLM:
             self.name, dtype=torch.float16 if self.qwen else torch.bfloat16, device_map="auto").eval()
 
     def _generate(self, prompts, n, **kw):
+        enc = self.tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.model.device)
         try:
-            enc = self.tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.model.device)
             gen = self.model.generate(**enc, num_return_sequences=n, pad_token_id=self.tok.pad_token_id, **kw)
             texts = self.tok.batch_decode(gen[:, enc.input_ids.shape[1]:], skip_special_tokens=True)
             return [texts[j * n:(j + 1) * n] for j in range(len(prompts))]
         except torch.OutOfMemoryError:
             if len(prompts) == 1:
                 raise
-            torch.cuda.empty_cache()
-            h = len(prompts) // 2
-            return self._generate(prompts[:h], n, **kw) + self._generate(prompts[h:], n, **kw)
+        del enc
+        torch.cuda.empty_cache()
+        h = len(prompts) // 2
+        return self._generate(prompts[:h], n, **kw) + self._generate(prompts[h:], n, **kw)
 
     @torch.inference_mode()
     def generate(self, convs, n=1, temperature=0.0, max_tokens=1024):
