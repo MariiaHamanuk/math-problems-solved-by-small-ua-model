@@ -22,7 +22,17 @@ demos = DemoPool("outputs/demos.jsonl")
 llm = ChatLLM(args.model)
 tag = args.tag or Path(llm.name).name
 
-runs = {s: run_strategy(llm, val, demos=demos, **STRATEGIES[s]) for s in args.strategies.split(",")}
+
+def run(s):
+    path = Path(f"outputs/runs/{tag}__{s}.jsonl")
+    if path.exists():
+        return pd.read_json(path, lines=True, dtype=False)
+    res = run_strategy(llm, val, demos=demos, **STRATEGIES[s])
+    res.to_json(path, orient="records", lines=True, force_ascii=False)
+    return res
+
+
+runs = {s: run(s) for s in args.strategies.split(",")}
 for p, b in [("sc_pot", "fs_cot"), ("zs_pot", "zs_cot"), ("sc_pot0", "zs_cot")]:
     if p in runs and b in runs:
         runs[f"{p}+{b}"] = with_fallback(runs[p], runs[b])
