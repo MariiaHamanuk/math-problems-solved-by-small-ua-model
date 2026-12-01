@@ -5,7 +5,7 @@ Kaggle, GPU T4 x2, Internet on, secret `HF_TOKEN`.
 | Notebook | What |
 |---|---|
 | `01_teacher_and_data` | synthetic problems, verified Qwen3-4B solutions |
-| `02_prompting` | few-shot pool, 5 strategies Gemma, 7 MamayLM on validation, prompting submission |
+| `02_prompting` | few-shot pool, zero-shot strategies on validation, prompting submission |
 | `03_finetune` | LoRA SFT (Unsloth), upload to HF |
 | `04_eval_and_submit` | fine-tuned models on validation, submissions |
 
