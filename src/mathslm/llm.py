@@ -13,7 +13,7 @@ class ChatLLM:
     def __init__(self, model):
         self.name = MODELS.get(model, model)
         self.qwen = "qwen" in self.name.lower()
-        self.batch_size = 64 if self.qwen else 16
+        self.batch_size = 64
         self.tok = AutoTokenizer.from_pretrained(self.name, padding_side="left")
         self.model = AutoModelForCausalLM.from_pretrained(
             self.name, dtype=torch.float16 if self.qwen else torch.bfloat16, device_map="auto").eval()
