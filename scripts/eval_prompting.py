@@ -7,7 +7,7 @@ sys.path.insert(0, "src")
 import pandas as pd
 
 from mathslm.data import split_train_val
-from mathslm.llm import ChatLLM
+from mathslm.llm import MODELS, ChatLLM
 from mathslm.prompts import DemoPool
 from mathslm.solve import STRATEGIES, run_strategy, with_fallback
 
@@ -19,14 +19,16 @@ args = ap.parse_args()
 
 _, val = split_train_val()
 demos = DemoPool("outputs/demos.jsonl")
-llm = ChatLLM(args.model)
-tag = args.tag or Path(llm.name).name
+tag = args.tag or Path(MODELS.get(args.model, args.model)).name
+llm = None
 
 
 def run(s):
+    global llm
     path = Path(f"outputs/runs/{tag}__{s}.jsonl")
     if path.exists():
         return pd.read_json(path, lines=True, dtype=False)
+    llm = llm or ChatLLM(args.model)
     res = run_strategy(llm, val, demos=demos, **STRATEGIES[s])
     res.to_json(path, orient="records", lines=True, force_ascii=False)
     return res
