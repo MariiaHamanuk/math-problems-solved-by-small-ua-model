@@ -35,7 +35,7 @@ texts = [tok.apply_chat_template(build_messages(r.statement, "pot") + [{"role": 
 trainer = SFTTrainer(
     model=model, tokenizer=tok, train_dataset=Dataset.from_dict({"text": texts}).shuffle(seed=0),
     args=SFTConfig(dataset_text_field="text", per_device_train_batch_size=8, gradient_accumulation_steps=2,
-                   num_train_epochs=args.epochs, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_ratio=0.03,
+                   num_train_epochs=args.epochs, learning_rate=2e-4, lr_scheduler_type="cosine", warmup_steps=20,
                    optim="adamw_8bit", logging_steps=10, save_strategy="no", report_to="none", output_dir="/tmp/sft"),
 )
 trainer = train_on_responses_only(trainer, instruction_part="<start_of_turn>user\n", response_part="<start_of_turn>model\n")
