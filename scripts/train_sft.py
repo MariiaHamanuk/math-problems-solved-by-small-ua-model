@@ -1,4 +1,5 @@
 import argparse
+import re
 import sys
 
 sys.path.insert(0, "src")
@@ -9,9 +10,15 @@ from unsloth.chat_templates import get_chat_template, train_on_responses_only
 from datasets import Dataset
 from trl import SFTConfig, SFTTrainer
 
+from mathslm.answers import format_value
 from mathslm.data import split_train_val
+from mathslm.executor import extract_code, run_programs
 from mathslm.llm import MODELS
 from mathslm.prompts import build_messages
+
+REM = "неповн|остач|цілу частину|мішаним|цілих|залиш"
+T = r"(?:\([^()]*\)|[\w.]+(?:\([^()]*\))?)"
+DIV = re.compile(rf"({T})\s*//\s*({T})")
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--data", nargs="+", required=True)
@@ -22,8 +29,13 @@ args = ap.parse_args()
 
 _, val = split_train_val()
 df = pd.concat([pd.read_json(p, lines=True, dtype=False) for p in args.data])
-df = df[df.correct & (df.family == "pot") & ~df.statement.isin(val.statement)]
-df = df.groupby("id").head(2)
+df = df[df.correct & (df.family == "pot") & ~df.statement.isin(val.statement)].reset_index(drop=True)
+m = df.response.str.contains("//", regex=False) & ~df.statement.str.contains(REM, case=False)
+df.loc[m, "response"] = df.response[m].map(lambda s: DIV.sub(r"Fraction(\1, \2)", s))
+vals = run_programs([extract_code(s) for s in df.response[m]])
+df.loc[m, "correct"] = [v is not None and format_value(v, s) == a for v, s, a in zip(vals, df.statement[m], df.answer[m])]
+print(m.sum(), "rewritten //", df.correct[m].sum(), "still correct")
+df = df[df.correct].groupby("id").head(2)
 print(len(df), df.source.value_counts().to_dict())
 
 model, tok = FastModel.from_pretrained(MODELS.get(args.base, args.base), max_seq_length=1024, load_in_4bit=False)
