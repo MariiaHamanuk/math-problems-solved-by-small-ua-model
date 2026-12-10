@@ -1,5 +1,5 @@
 ---
-title: Homework 4. Ukrainian School Math with Small LLMs
+title: Homework 4. Ukrainian School Math with Small Language Models
 author: Mariia Hamaniuk
 course: Artificial Intelligence · Ukrainian Catholic University
 date: 2026-12-10
@@ -7,168 +7,70 @@ date: 2026-12-10
 
 ## Summary
 
-Task is to make a small open language model solve grade-5 math word problems in Ukrainian. Metric is accuracy.
+The task is to make a small open language model, about 4 billion parameters, solve grade-5 math word problems in Ukrainian. The metric is exact-match accuracy. The main idea is program-of-thought: the model writes Python code, I run it, and its result is the answer. A language model predicts the digits of a result token by token instead of computing them, so moving the arithmetic to Python removes calculation errors. It does not remove misunderstanding: if the model chooses the wrong operation, the code computes the wrong thing exactly.
 
-Main idea is program-of-thought prompting. Instead of computing the answer itself, the model writes Python code, then I run that program, and its result is the answer. LM does not execute arithmetic, it predicts the digits of the result token by token. Moving the calculation to Python removes this kind of error (long calculations often go wrong). It does not fix that the model can still misunderstand the problem and choose the wrong operation, so even with a perfect code answer will be wrong.
+What I tried: prompting two base models with eight strategies; distillation from a stronger teacher model; synthetic problems from my own generator; error analysis and a second training round; examples in the prompt on top of fine-tuning; reinforcement learning of a reasoning model. The best test score is 0.995 after fine-tuning, against 0.880 for prompting.
 
-Final results:
-
-- Prompting only: the base MamayLM model writes a program without examples, with step-by-step text reasoning as a fallback when the program fails. Validation accuracy is 0.899 on 306 problems, and the test score on the leaderboard is 0.880 on 3,561 problems.
-- Fine-tuning: MamayLM after low-rank adaptation, trained on verified solutions from the Qwen3 model and run in exactly the same way. Validation accuracy is 0.987, and the test score is 0.995.
-
-Code and notebooks: [github.com/MariiaHamanuk/math-problems-solved-by-small-ua-model](https://github.com/MariiaHamanuk/math-problems-solved-by-small-ua-model).
+Code: [github.com/MariiaHamanuk/math-problems-solved-by-small-ua-model](https://github.com/MariiaHamanuk/math-problems-solved-by-small-ua-model)
 
 ## Setup
 
-- Validation split. We took 20 percent of the training file (306 problems), stratified by skill, with a fixed random seed of 42. It is never used for training, for in-prompt examples or for synthetic data. All model choices were made on it.
-- Models:
-  - Gemma 3 with 4 billion parameters, instruction-tuned, from Google;
-  - MamayLM, the same Gemma 3 model further trained for Ukrainian by INSAIT, the Institute for Computer Science, Artificial Intelligence and Technology in Sofia;
-  - Qwen3 with 4 billion parameters, used only as a teacher.
-- Hardware. The Kaggle platform with two NVIDIA T4 graphics processing units.
-- Pipeline. Four notebooks:
-  1. synthetic data and teacher solutions;
-  2. prompting;
-  3. fine-tuning;
-  4. evaluation and submission.
+- Validation: 20 percent of the training file (306 problems), stratified by skill with a fixed seed. It is never used for training, in-prompt examples or synthetic data.
+- Models: Gemma 3 with 4 billion parameters (instruction-tuned), MamayLM (Gemma 3 further trained for Ukrainian), and Qwen3 with 4 billion parameters as the teacher.
+- Hardware: Kaggle with two NVIDIA T4 graphics processors.
+- Answers: a program runs in a separate process with a five-second limit and uses exact fractions and decimals, because floating-point rounding would break exact matching. In chain-of-thought mode the model reasons in text and ends with the line «Відповідь: ...». If a program crashes or gives nothing, a chain-of-thought answer is used as a fallback.
 
-## Method
+## Prompting
 
-### Getting an answer from the model
+Validation accuracy, Gemma 3 and MamayLM:
 
-- Program-of-thought. The prompt asks for one block of Python code that keeps numbers exact:
-  - decimals and common fractions are written with Python's exact number types;
-  - integer division and the remainder operator are used for quotient and remainder;
-  - the final result is stored in a variable named answer.
+- answer only: 0.670 and 0.729;
+- zero-shot chain-of-thought: 0.856 and 0.876;
+- plan first, then solve: not tested and 0.840;
+- zero-shot program-of-thought: 0.902 and 0.801;
+- zero-shot program-of-thought with chain-of-thought fallback: 0.944 and 0.899;
+- few-shot chain-of-thought, with three verified teacher solutions of the same skill: 0.941 and 0.941;
+- few-shot program-of-thought: 0.984 and 0.994;
+- self-consistency, few-shot program-of-thought sampled eight times with a majority vote: not tested and 0.997.
 
-  The program runs in a separate, isolated Python process with a five-second time limit. The answer is read back as an exact fraction and formatted the way the dataset expects: an integer, a common fraction, or a decimal with a comma when the problem itself uses decimal commas.
-- Chain-of-thought. Step-by-step reasoning in Ukrainian that ends with a line starting with the Ukrainian word for "answer". The number after the last such word is taken as the answer.
-- Fallback. When a program crashes or produces nothing, the chain-of-thought answer is used instead.
+Code beats text reasoning. Without examples, program-of-thought is limited by format: base MamayLM left 34 problems without an answer, because of an outdated import that crashes in modern Python and because it printed the result instead of storing it. Three examples fix the format and raise MamayLM from 0.801 to 0.994. With examples MamayLM is slightly stronger than Gemma, so I fine-tuned MamayLM. The prompting submission used zero-shot program-of-thought with the fallback and scored 0.880 on the test set of 3,561 problems; the stronger few-shot strategies were not submitted.
 
-### Prompting strategies
+## Distillation and synthetic data
 
-We compared eight strategies:
+- Teacher data. Qwen3, with thinking off and temperature 0.7, solved every training problem twice as a program and twice as text. Only answers matching the reference were kept, about 96 percent.
+- Synthetic data. A rule-based Python generator has one function per skill (29 skills). It draws random numbers, fills a Ukrainian template and computes the exact answer, for example «Автобус проїхав 222 км за 6 год. Знайди його швидкість у км/год.» with answer 37. There are 5,700 problems, twice as many for the 9 weakest skills, and any problem matching a validation or test text is dropped. Qwen3 wrote a program for each, and 5,417 reproduced the generator's answer.
+- Fine-tuning. Supervised fine-tuning of MamayLM with low-rank adaptation in the Unsloth library: rank 16 on all attention and feed-forward layers, two passes, learning rate 0.0002 with a cosine schedule, 16 examples per step, loss only on the answer, at most two verified programs per problem.
 
-- answer only, with no reasoning;
-- zero-shot chain-of-thought, meaning no examples in the prompt;
-- plan first, then solve;
-- zero-shot program-of-thought;
-- few-shot chain-of-thought and few-shot program-of-thought: the prompt includes three worked examples of the same skill, taken from verified teacher solutions on the training part;
-- self-consistency: few-shot program-of-thought sampled eight times at temperature 0.7, with a majority vote over the answers;
-- zero-shot program-of-thought with zero-shot chain-of-thought as the fallback.
+The model trained on the training part only (2,303 examples) reaches 0.990 on validation. The model with synthetic data (7,720 examples) reaches 0.987 on validation and 0.995 on test. That is 19 points above the same base model and prompt, with no empty answers: the level of few-shot and self-consistency prompting, but with a short prompt and one sample. The two models differ by one problem, so synthetic data had no measurable effect.
 
-Apart from self-consistency, the model always picks the most likely next token, so generation is deterministic.
+![Validation accuracy per skill and per run, first round. Yellow means 1.0, dark means 0.5 or lower.](images/per_skill.png)
 
-### Teacher data: distillation from Qwen3
+## Error analysis and second round
 
-- Qwen3, with its thinking mode switched off and temperature 0.7, solved every training problem twice as a program and twice as text reasoning.
-- Each solution was checked against the reference answer, and only correct ones were kept.
-- Teacher accuracy per sample was 95.8 percent for programs and 96.1 percent for text reasoning.
+Almost all validation errors were the same: for «Обчисли: 138 : 10» the program used integer division and returned 13 instead of 13.8. The prompt told the model to use integer division for an incomplete quotient, and the teacher also used it for ordinary division whenever the result was whole (934 programs), so the model learned that the colon sign means integer division. Python executed the wrong operation exactly. On the test set, 6 saved programs use integer division where no quotient or remainder is asked and the result changes: about a third of the roughly 17 test errors.
 
-### Synthetic data
+Fix: the prompt now asks for exact fractions and allows integer division only for quotient or remainder questions. In the training data such divisions are rewritten as fractions and every rewritten program is run again: 589 of 616 stayed correct. Dropping them instead would remove almost all examples of multi-digit division. Both models are trained again and evaluated with and without three examples in the prompt, to see whether examples still help after fine-tuning.
 
-We wrote a rule-based generator in plain Python, with one function for each of the 29 skills in the dataset. Each function:
+## Reinforcement learning
 
-1. draws random numbers within sensible limits;
-2. fills one of several Ukrainian sentence templates;
-3. computes the exact answer itself.
+The goal is a model that reasons before answering, trained only from answers that can be checked. I used group relative policy optimisation: the model writes four answers per problem, and the update favours answers above their group average. The reward is 2 for a correct answer and 0.5 for reasoning inside thinking tags. MamayLM with low-rank adaptation was trained for 150 steps on the hardest training problems, ranked by teacher failures, in 75 minutes on one processor.
 
-Example of a generated problem: «Автобус проїхав 222 км за 6 год. Знайди його швидкість у км/год.» ("A bus travelled 222 kilometres in 6 hours. Find its speed in kilometres per hour."). The answer is 37.
+With the same reasoning prompt, validation accuracy rose from 0.703 to 0.905. The base model ignores the instruction to reason and writes only the answer line, about 14 characters, so it is close to answer-only prompting. After training every answer starts with written reasoning, about 160 characters, learned from the correctness reward alone. The format reward stayed at zero: the model never used the thinking tags. The remaining errors are mistakes inside the text reasoning (for the quotient of 346 by 12 it found remainder 10 and still answered 21 instead of 28), so this model stays well below program-of-thought and is not submitted.
 
-- Size. 150 problems per skill. For the 9 skills where the models were weakest on validation, there are twice as many, 300 each. That gives 5,700 problems in total, with random seed 2026.
-- Protection against leakage. Any problem whose text matches a validation or test problem is dropped.
-- Verification. Qwen3 wrote one program per problem, and a program was kept only if its result matched the generator's answer. 5,417 of 5,700 passed, which is 95.0 percent.
+## Checks and limitations
 
-### Fine-tuning
+- Data leakage. Validation is excluded from teacher data, examples and training, by the split and again by text comparison before training. After normalising case, spaces and apostrophes, the training texts have 0 matches with validation and 0 with test. Validation and test agree: 0.899 against 0.880, and 0.987 against 0.995. Synthetic templates still follow the style of the training data.
+- Overflow. Gemma 3 overflows in standard 16-bit floating point, so Gemma and MamayLM run in the 16-bit brain floating-point format, which has the range of 32-bit floats, and training uses Unsloth. Empty predictions are counted for every run.
+- Limitations. About 10 validation problems per skill make per-skill numbers noisy; the generator has few templates per skill; T4 processors are slow with brain floating point, so a test pass takes hours, which limited how many configurations reached the test.
 
-- Method. Supervised fine-tuning of MamayLM with low-rank adaptation, using the Unsloth library. The adapter rank is 16 and the scaling factor is 16. Adapters are applied to all attention layers and all feed-forward layers.
-- Training. Two passes over the data, learning rate 0.0002 with a cosine schedule, 16 examples per optimisation step, and the Adam optimiser with weight decay in its memory-saving 8-bit version.
-- Loss. Computed only on the tokens of the model's answer, not on the problem text.
-- Data. Only verified programs, at most two per problem, in two variants:
-  - the train-only model: 2,303 examples from the training part of the competition data;
-  - the full model: 7,720 examples, the same 2,303 plus 5,417 synthetic ones.
+## How to run
 
-## Results
+All notebooks run on Kaggle with two T4 processors, internet on, the Hugging Face token as the secret HF_TOKEN and the competition data as input. Each clones this repository and copies the outputs of its input notebooks.
 
-### Validation accuracy
+1. 01_teacher_and_data: synthetic problems and verified teacher solutions.
+2. 02_prompting: prompting strategies and the prompting submission. Input: notebook 1.
+3. 03_finetune: trains both models. Input: notebook 1.
+4. 04_eval_and_submit: validation and the fine-tuned submission. Inputs: notebooks 2 and 3.
+5. 05_grpo: reinforcement learning. Inputs: notebooks 1 and 2.
 
-Base Gemma 3:
-
-- answer only: 0.670;
-- zero-shot chain-of-thought: 0.856;
-- zero-shot program-of-thought: 0.902;
-- zero-shot program-of-thought with chain-of-thought fallback: 0.944;
-- few-shot chain-of-thought: 0.941;
-- few-shot program-of-thought: 0.984.
-
-Base MamayLM:
-
-- answer only: 0.729;
-- plan first, then solve: 0.840;
-- zero-shot chain-of-thought: 0.876;
-- zero-shot program-of-thought: 0.801;
-- zero-shot program-of-thought with chain-of-thought fallback: 0.899;
-- few-shot chain-of-thought: 0.941;
-- few-shot program-of-thought: 0.994;
-- self-consistency: 0.997.
-
-MamayLM after fine-tuning, zero-shot program-of-thought:
-
-- train-only model: 0.990;
-- full model: 0.987.
-
-![Validation accuracy per skill and per run. Yellow means 1.0, dark means 0.5 or lower.](images/per_skill.png)
-
-### Observations
-
-1. Writing code beats reasoning in text. For every model, the best program-of-thought result is clearly ahead of the best chain-of-thought result: 0.994 against 0.941 for MamayLM with examples. The model only has to set up the computation, and Python does the arithmetic.
-2. Zero-shot program-of-thought is limited by format, not by mathematics. Base MamayLM left 34 of 306 problems with no answer in this mode. Typical failures:
-   - importing the greatest common divisor function from the fractions module, where it was removed in Python 3.9. The program crashes. This caused 19 of the 34 empty answers, all in the greatest common divisor and least common multiple skills;
-   - printing the result instead of storing it in the answer variable. This caused half of the failures on motion problems.
-
-   The skills hit hardest were greatest common divisor and least common multiple (0 percent each), motion problems (33 percent) and division with remainder (50 percent). The chain-of-thought fallback recovers part of this, raising accuracy to 0.899.
-3. Examples in the prompt fix the format. Three examples of the same skill raise MamayLM program-of-thought from 0.801 to 0.994. Self-consistency adds a little more (0.997), at eight times the generation cost.
-4. Gemma compared with MamayLM. Without examples, Gemma follows the program format better (0.902 against 0.801). With examples, MamayLM is slightly stronger on every strategy. We chose MamayLM as the base for fine-tuning.
-5. Distillation removes the need for examples. After fine-tuning, plain zero-shot program-of-thought reaches 0.990 with no empty answers. That is 19 points more than the same base model with the same strategy. It matches prompting with examples and self-consistency, while using a short prompt and a single sample. On the test set, the fine-tuned submission scored 0.995, against 0.880 for the prompting submission with the same inference setup.
-6. Synthetic data had no measurable effect. The full model (0.987) and the train-only model (0.990) differ by one problem out of 306, which is within noise. The training part alone is already enough to learn the format. Template problems are simpler and less varied than the real ones, so they add little new information.
-
-### Remaining errors
-
-- The train-only model makes 3 errors on validation, all on multiplying and dividing decimals by 10, 100 or 1000. The correct answer is not a whole number, for example 69/5, but the program used integer division and returned 13. The prompt says to use integer division for the Ukrainian term «неповна частка» (incomplete quotient), and the model over-applies that rule.
-- The full model makes the same mistakes and additionally fails one percentage problem and one length-conversion problem.
-
-## Checks
-
-### Data leakage
-
-- Protection in the code:
-  - Validation problems are excluded from teacher generation, from in-prompt examples and from training: first by the split itself, and again by comparing problem texts right before training.
-  - Synthetic problems that match a validation or test problem are removed.
-  - Test answers are never available to us.
-- Check on the final files. After normalising letter case, whitespace and apostrophes, we compared all problem texts in the training data (teacher solutions plus synthetic problems) with validation and test. There were 0 matches with validation and 0 with test.
-- Remaining caveat. The generator templates follow the skill list and style of the training data. The synthetic problems are therefore similar in style to test problems, although none is identical.
-- Consistency. Validation and test agree closely: 0.899 against 0.880 for prompting, and 0.987 against 0.995 for the fine-tuned model. We see no sign of overfitting to validation.
-
-### Gemma 3 and 16-bit floating point
-
-Gemma 3 can overflow in the standard 16-bit floating-point format.
-
-- Inference. Gemma and MamayLM run in the 16-bit "brain floating point" format, which has the same numeric range as 32-bit floats and so does not overflow. Only Qwen3 runs in the standard 16-bit format, because it does not have this problem.
-- Training. Fine-tuning uses the Unsloth library, which handles Gemma 3 on T4 graphics processors.
-- Monitoring. Empty predictions are counted for every run. The fine-tuned model had no empty answers on validation and none on test after the fallback.
-
-## Bonus
-
-- Distillation from Qwen3 into MamayLM. Verified Qwen3 programs were used to train MamayLM. Effect on validation: zero-shot program-of-thought goes from 0.801 to 0.990. The test score goes from 0.880 to 0.995.
-- Synthetic training data with verified answers. Generated by our own code and checked by running the teacher's programs. The measured effect on validation is −0.003, which means no effect.
-
-## Limitations
-
-- The prompting submission used zero-shot program-of-thought with a chain-of-thought fallback. Few-shot program-of-thought and self-consistency reach 0.994 to 0.997 on validation and would probably have scored much closer to the fine-tuned model on test.
-- With about 10 validation problems per skill, per-skill numbers are noisy: a single problem changes the result by about 10 points.
-- The synthetic generator covers each skill with only a few templates. Multi-step problems, or rephrasing the templates with a language model, would make the synthetic data more useful.
-- Kaggle's T4 graphics processors have no fast support for the 16-bit brain floating-point format, and the standard generation function of the Hugging Face Transformers library is slow. A full test pass takes several hours, which limited how many configurations we could evaluate on test.
-
-## Reproducibility
-
-The file HOW_TO_RUN.md in the repository lists the notebooks and their inputs. Each notebook clones this repository and takes the outputs of the previous notebook as input. Test predictions are saved in parts of 128 problems, so a run that is cut off resumes where it stopped.
+Long steps have time limits under the 12-hour Kaggle limit, and test predictions are saved in parts of 128 problems, so an interrupted run resumes where it stopped.
