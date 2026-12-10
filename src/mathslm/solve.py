@@ -8,6 +8,7 @@ STRATEGIES = {
     "zs_direct": dict(prompt="direct", max_tokens=32),
     "zs_cot": dict(prompt="cot", max_tokens=768),
     "zs_plan": dict(prompt="plan", max_tokens=768),
+    "zs_think": dict(prompt="think", max_tokens=768),
     "zs_pot": dict(prompt="pot", max_tokens=512),
     "fs_cot": dict(prompt="cot", k=3, max_tokens=768),
     "fs_pot": dict(prompt="pot", k=3, max_tokens=512),
