@@ -43,10 +43,10 @@ res = run(test, args.strategy)
 miss = test[test.id.isin(res[res.pred.isna()].id)].reset_index(drop=True)
 if len(miss):
     res = with_fallback(res, run(miss, args.fallback))
-res[["id", "pred"]].to_csv(out / f"{tag}__pred_{args.shard}of{args.shards}.csv", index=False)
+res[["id", "pred"]].to_csv(out / f"{tag}__{args.strategy}__pred_{args.shard}of{args.shards}.csv", index=False)
 print(res.pred.isna().sum(), "empty")
 
-preds = sorted(out.glob(f"{tag}__pred_*of{args.shards}.csv"))
+preds = sorted(out.glob(f"{tag}__{args.strategy}__pred_*of{args.shards}.csv"))
 if len(preds) == args.shards:
     pred = pd.concat(pd.read_csv(p, dtype=str) for p in preds).set_index("id").pred
     sub = load("sample_submission")[["id"]]

@@ -5,6 +5,10 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 
 CODE = re.compile(r"```(?:python)?\s*\n(.*?)```", re.S)
+# questions where integer division is the intended operation
+REM = "неповн|остач|цілу частину|мішаним|цілих|залиш"
+_T = r"(?:\([^()]*\)|[\w.]+(?:\([^()]*\))?)"
+DIV = re.compile(rf"({_T})\s*//\s*({_T})")
 
 PRELUDE = "import math\nfrom fractions import Fraction\nfrom decimal import Decimal\n"
 EPILOGUE = """
@@ -36,3 +40,8 @@ def run_program(code, timeout=5):
 def run_programs(codes):
     with ThreadPoolExecutor(8) as ex:
         return list(ex.map(run_program, codes))
+
+
+def true_division(code):
+    """The same program with every a // b replaced by Fraction(a, b)."""
+    return DIV.sub(r"Fraction(\1, \2)", code)
